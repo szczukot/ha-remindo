@@ -250,8 +250,12 @@ class RemindoCard extends HTMLElement {
         <div class="meta">${esc(meta.join(" · "))}</div></div>${btns}${this._pick === task.uid ? this._picker(task) : ""}${this._edit === task.uid ? this._taskForm(task) : ""}</div>`;
   }
 
+  _defaultTime() {
+    return String(this._opts?.default_time || "09:00").slice(0, 5);
+  }
+
   _morning() {
-    return clock(String(this._opts?.default_time || "09:00").slice(0, 5));
+    return clock(this._defaultTime());
   }
 
   _picker(task) {
@@ -260,7 +264,7 @@ class RemindoCard extends HTMLElement {
     const min = localIso(new Date()).slice(0, 16);
     return `<div class="picker">
       <span>${t("pick_label")}</span>
-      <input id="p-dt" type="datetime-local" min="${min}" value="${localIso(d).slice(0, 16)}" />
+      <remindo-datetime id="p-dt" min="${min}" value="${localIso(d).slice(0, 16)}"></remindo-datetime>
       <button class="ok" data-a="pick-ok" data-uid="${task.uid}">${t("pick_ok")}</button>
       <button data-a="pick-cancel">${t("cancel")}</button>
       ${task.interval ? `<span>${t("then_every", { n: span(task.interval) })}</span>` : ""}
@@ -304,7 +308,7 @@ class RemindoCard extends HTMLElement {
           ${new Date().getHours() < 19 ? opt("evening", t("tonight", { t: clock("19:00") }), when) : ""}
           ${opt("custom", t("pick"), when)}
         </select>
-        <input id="f-dt" type="datetime-local" min="${local(new Date())}" value="${local(due)}" data-was="${local(due)}" />
+        <remindo-datetime id="f-dt" min="${local(new Date())}" value="${local(due)}" data-was="${local(due)}" time="${this._defaultTime()}"></remindo-datetime>
         ${t("every")} <input id="f-int" type="number" min="0" value="${hours ? interval / 60 : interval}" />
           <select id="f-int-u"><option value="1"${hours ? "" : " selected"}></option><option value="60"${hours ? " selected" : ""}></option></select></span>
         <span class="hint" id="f-rem-h">${t("until_done")} · ${t("e_once")}</span>
@@ -313,7 +317,7 @@ class RemindoCard extends HTMLElement {
       <div class="frow" id="f-lim-row"><span class="chk"></span>
         <span class="grp">${t("stop")} <select id="f-lim">${opt("", t("stop_never"), lim)}${opt("count", t("stop_count"), lim)}${opt("until", t("stop_until"), lim)}</select>
           <input id="f-lim-n" type="number" min="1" value="${(edit && task.max_reminders) || 3}" />
-          <input id="f-lim-dt" type="datetime-local" min="${local(new Date())}" value="${edit ? local(task.remind_until) : ""}" data-was="${edit ? local(task.remind_until) : ""}" /></span>
+          <remindo-datetime id="f-lim-dt" min="${local(new Date())}" value="${edit ? local(task.remind_until) : ""}" data-was="${edit ? local(task.remind_until) : ""}" time="${this._defaultTime()}"></remindo-datetime></span>
       </div>
       <div class="frow" id="f-adv-row"><span class="chk">${t("advance")}</span>
         <span class="grp"><select id="f-adv" data-was="${adv}">${opt("", t("adv_none"), adv)}${advMins.map((m) => opt(String(m), span(m), adv)).join("")}${opt("at", t("adv_at"), adv)}</select>
@@ -686,7 +690,8 @@ RemindoCard.styles = `
   .hint { font-size:12px; color: var(--secondary-text-color); }
   .chk { min-width:120px; font-weight:500; }
   .grp { display:inline-flex; gap:6px; align-items:center; flex-wrap:wrap; max-width:100%; min-width:0; }
-  input[type=datetime-local] { max-width:100%; min-width:0; box-sizing:border-box; }
+  remindo-datetime { display:inline-flex; gap:6px; flex-wrap:wrap; max-width:100%; min-width:0; }
+  remindo-datetime input { max-width:100%; min-width:0; box-sizing:border-box; }
   .grp.off { opacity:.4; }
   input[type=number] { width:64px; }
   input[type=checkbox] { width:18px; height:18px; vertical-align:middle; }
@@ -752,6 +757,35 @@ class RemindoCardEditor extends HTMLElement {
     this._form.data = { show_form: true, show_done: true, ...this._config };
   }
 }
+
+// A date and a time as two fields instead of one datetime-local: in the HA app on Android a
+// datetime-local opens day/month/year wheels, a date field opens a real calendar (#22).
+// Behaves like the old field: .value is "YYYY-MM-DDTHH:MM" or "", data-was / style / focus() work.
+class RemindoDateTime extends HTMLElement {
+  connectedCallback() {
+    if (this._d) return;
+    const [date = "", time = ""] = (this.getAttribute("value") || "").split("T");
+    this._d = Object.assign(document.createElement("input"), { type: "date", value: date });
+    this._t = Object.assign(document.createElement("input"), { type: "time", value: time.slice(0, 5) });
+    const min = this.getAttribute("min");
+    if (min) this._d.min = min.slice(0, 10);
+    // a picked day gets the default time, so one tap on the calendar is enough
+    this._d.addEventListener("change", () => { if (this._d.value && !this._t.value) this._t.value = this.getAttribute("time") || "09:00"; });
+    this.append(this._d, this._t);
+  }
+
+  get value() {
+    if (!this._d) return (this.getAttribute("value") || "").slice(0, 16);
+    if (!this._d.value) return "";
+    return `${this._d.value}T${this._t.value || this.getAttribute("time") || "09:00"}`;
+  }
+
+  focus() {
+    this._d?.focus();
+  }
+}
+
+if (!customElements.get("remindo-datetime")) customElements.define("remindo-datetime", RemindoDateTime);
 
 if (!customElements.get("remindo-card")) {
   customElements.define("remindo-card", RemindoCard);
